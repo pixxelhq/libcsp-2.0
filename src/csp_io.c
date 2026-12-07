@@ -21,6 +21,7 @@
 #include "csp_promisc.h"
 #include "csp_qfifo.h"
 #include "csp_rdp.h"
+#include "csp_counter_private.h"
 
 csp_conn_t * csp_accept(csp_socket_t * sock, uint32_t timeout) {
 
@@ -284,14 +285,15 @@ void csp_send_direct_iface(const csp_id_t* idout, csp_packet_t * packet, csp_ifa
 	if ((*iface->nexthop)(iface, via, packet, from_me) != CSP_ERR_NONE)
 		goto tx_err;
 
-	iface->tx++;
-	iface->txbytes += bytes;
+	/* Atomic: senders on several threads, and a driver TX thread, count here. */
+	csp_counter_inc(&iface->tx);
+	csp_counter_add(&iface->txbytes, bytes);
 
 	return;
 
 tx_err:
 	csp_buffer_free(packet);
-	iface->tx_error++;
+	csp_counter_inc(&iface->tx_error);
 	return;
 }
 

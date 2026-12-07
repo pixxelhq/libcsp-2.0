@@ -31,6 +31,8 @@
 #include <stdatomic.h>
 #include <csp/arch/csp_queue.h>
 
+#include "../../csp_counter_private.h"
+
 /* A give-up is logged at most this often per interface. A starved sender
  * abandons packets in bursts, and one line per packet flooded the FSW logger. */
 #define GIVEUP_LOG_INTERVAL_MS 1000
@@ -140,17 +142,17 @@ uint32_t csp_can_socketcan_tx_eagain_count(const csp_iface_t * iface) {
 
 uint32_t csp_can_socketcan_tx_deadline_giveup_count(const csp_iface_t * iface) {
 	const can_context_t * ctx = socketcan_ctx(iface);
-	return ctx ? ctx->tx_deadline_giveups : 0;
+	return ctx ? csp_counter_get(&ctx->tx_deadline_giveups) : 0;
 }
 
 uint32_t csp_can_socketcan_tx_queue_full_count(const csp_iface_t * iface) {
 	const can_context_t * ctx = socketcan_ctx(iface);
-	return ctx ? ctx->tx_queue_full_drops : 0;
+	return ctx ? csp_counter_get(&ctx->tx_queue_full_drops) : 0;
 }
 
 uint32_t csp_can_socketcan_tx_queue_depth_max(const csp_iface_t * iface) {
 	const can_context_t * ctx = socketcan_ctx(iface);
-	return ctx ? ctx->tx_queue_depth_max : 0;
+	return ctx ? csp_counter_get(&ctx->tx_queue_depth_max) : 0;
 }
 
 uint32_t csp_can_socketcan_bus_off_count(const csp_iface_t * iface) {
@@ -431,12 +433,12 @@ static int socketcan_tx_enqueue(void * driver_data, csp_packet_t * packet, uint1
 	const socketcan_tx_item_t item = {.packet = packet, .via = via};
 
 	if (csp_queue_enqueue(ctx->txq, &item, 0) != CSP_QUEUE_OK) {
-		ctx->tx_queue_full_drops++;
+		csp_counter_inc(&ctx->tx_queue_full_drops);
 		return CSP_ERR_TX;
 	}
 	const int depth = csp_queue_size(ctx->txq);
-	if ((depth > 0) && ((uint32_t)depth > ctx->tx_queue_depth_max)) {
-		ctx->tx_queue_depth_max = (uint32_t)depth;
+	if (depth > 0) {
+		csp_counter_max(&ctx->tx_queue_depth_max, (uint32_t)depth);
 	}
 	return CSP_ERR_NONE;
 }
@@ -457,15 +459,15 @@ static void * socketcan_tx_thread(void * arg) {
 		csp_packet_t * packet = item.packet;
 		const uint32_t deadline_ms = packet->timestamp_tx;
 		if ((deadline_ms != 0) && ((int32_t)(csp_get_ms() - deadline_ms) >= 0)) {
-			ctx->tx_deadline_giveups++;
-			ctx->iface.tx_error++;
+			csp_counter_inc(&ctx->tx_deadline_giveups);
+			csp_counter_inc(&ctx->iface.tx_error);
 			csp_buffer_free(packet);
 			continue;
 		}
 		if (csp_can_tx_packet_sync(&ctx->iface, item.via, packet) != CSP_ERR_NONE) {
 			/* The sync path does not free on failure; the frame-level
 			 * reason (deadline, budget, hard error) was already counted. */
-			ctx->iface.tx_error++;
+			csp_counter_inc(&ctx->iface.tx_error);
 			csp_buffer_free(packet);
 		}
 	}

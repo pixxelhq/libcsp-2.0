@@ -11,6 +11,8 @@
 #include <csp/arch/csp_time.h>
 #include <csp/drivers/usart.h>
 
+#include "../../csp_counter_private.h"
+
 typedef struct {
 	char name[CSP_IFLIST_NAME_MAX + 1];
 	csp_iface_t iface;
@@ -62,17 +64,17 @@ static const kiss_context_t * kiss_ctx(const csp_iface_t * iface) {
 
 uint32_t csp_usart_kiss_tx_queue_full_count(const csp_iface_t * iface) {
 	const kiss_context_t * ctx = kiss_ctx(iface);
-	return ctx ? ctx->tx_queue_full_drops : 0;
+	return ctx ? csp_counter_get(&ctx->tx_queue_full_drops) : 0;
 }
 
 uint32_t csp_usart_kiss_tx_queue_depth_max(const csp_iface_t * iface) {
 	const kiss_context_t * ctx = kiss_ctx(iface);
-	return ctx ? ctx->tx_queue_depth_max : 0;
+	return ctx ? csp_counter_get(&ctx->tx_queue_depth_max) : 0;
 }
 
 uint32_t csp_usart_kiss_tx_deadline_giveup_count(const csp_iface_t * iface) {
 	const kiss_context_t * ctx = kiss_ctx(iface);
-	return ctx ? ctx->tx_deadline_giveups : 0;
+	return ctx ? csp_counter_get(&ctx->tx_deadline_giveups) : 0;
 }
 
 /* The interface's tx_enqueue hook: called on the sender's thread, never
@@ -83,12 +85,12 @@ static int kiss_tx_enqueue(void * driver_data, csp_packet_t * packet) {
 	kiss_context_t * ctx = driver_data;
 
 	if (csp_queue_enqueue(ctx->txq, &packet, 0) != CSP_QUEUE_OK) {
-		ctx->tx_queue_full_drops++;
+		csp_counter_inc(&ctx->tx_queue_full_drops);
 		return CSP_ERR_TX;
 	}
 	const int depth = csp_queue_size(ctx->txq);
-	if ((depth > 0) && ((uint32_t)depth > ctx->tx_queue_depth_max)) {
-		ctx->tx_queue_depth_max = (uint32_t)depth;
+	if (depth > 0) {
+		csp_counter_max(&ctx->tx_queue_depth_max, (uint32_t)depth);
 	}
 	return CSP_ERR_NONE;
 }
@@ -106,8 +108,8 @@ static void * kiss_tx_thread(void * arg) {
 		}
 		const uint32_t deadline_ms = packet->timestamp_tx;
 		if ((deadline_ms != 0) && ((int32_t)(csp_get_ms() - deadline_ms) >= 0)) {
-			ctx->tx_deadline_giveups++;
-			ctx->iface.tx_error++;
+			csp_counter_inc(&ctx->tx_deadline_giveups);
+			csp_counter_inc(&ctx->iface.tx_error);
 			csp_buffer_free(packet);
 			continue;
 		}
@@ -116,7 +118,7 @@ static void * kiss_tx_thread(void * arg) {
 		 * wait behind the slowest port's blocking write. */
 		if (csp_kiss_tx_packet_unlocked(&ctx->iface, packet) != CSP_ERR_NONE) {
 			/* The sync path does not free on failure. */
-			ctx->iface.tx_error++;
+			csp_counter_inc(&ctx->iface.tx_error);
 			csp_buffer_free(packet);
 		}
 	}
