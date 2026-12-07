@@ -49,3 +49,7 @@ int csp_queue_free(csp_queue_handle_t handle) {
 void csp_queue_empty(csp_queue_handle_t handle) {
 	pthread_queue_empty(handle);
 }
+
+void csp_queue_delete(csp_queue_handle_t handle) {
+	pthread_queue_delete(handle);  /* NULL-safe */
+}

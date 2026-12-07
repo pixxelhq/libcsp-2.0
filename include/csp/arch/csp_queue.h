@@ -103,11 +103,25 @@ int csp_queue_size(csp_queue_handle_t handle);
 int csp_queue_size_isr(csp_queue_handle_t handle);
 
 /**
- * Free queue object (handle).
+ * Number of free slots in the queue. Despite the name, this releases
+ * nothing: use csp_queue_delete() for that.
  *
  * @param[in] handle handle queue.
+ * @return Number of elements that can still be enqueued.
  */
 int csp_queue_free(csp_queue_handle_t handle);
+
+/**
+ * Release a queue made by csp_queue_create_static(). The queue must be empty
+ * of anything that needs freeing and no thread may still use it.
+ *
+ * On POSIX csp_queue_create_static() ignores the static storage and
+ * allocates, so this frees that allocation; on FreeRTOS and Zephyr it
+ * releases the kernel object (the caller's storage is left alone).
+ *
+ * @param[in] handle handle queue; NULL is ignored.
+ */
+void csp_queue_delete(csp_queue_handle_t handle);
 
 /**
  * Empty queue object by removing all items (handle).

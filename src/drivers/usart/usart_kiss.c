@@ -174,7 +174,7 @@ int csp_usart_open_and_add_kiss_interface(const csp_usart_conf_t * conf, const c
 				if (thread_res != CSP_ERR_NOTSUP) {
 					csp_print("%s[%s]: TX thread not started (%d), sending synchronously\n", __func__, ctx->name, thread_res);
 				}
-				csp_queue_free(ctx->txq);
+				csp_queue_delete(ctx->txq);
 				ctx->txq = NULL;
 			}
 		}

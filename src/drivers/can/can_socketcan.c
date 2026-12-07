@@ -223,7 +223,7 @@ static void socketcan_free(can_context_t * ctx) {
 			while (csp_queue_dequeue(ctx->txq, &item, 0) == CSP_QUEUE_OK) {
 				csp_buffer_free(item.packet);
 			}
-			csp_queue_free(ctx->txq);
+			csp_queue_delete(ctx->txq);
 		}
 		if (ctx->socket >= 0) {
 			close(ctx->socket);

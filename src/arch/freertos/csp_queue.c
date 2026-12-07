@@ -57,3 +57,9 @@ int csp_queue_free(csp_queue_handle_t handle) {
 void csp_queue_empty(csp_queue_handle_t handle) {
 	xQueueReset(handle);
 }
+
+void csp_queue_delete(csp_queue_handle_t handle) {
+	if (handle != NULL) {
+		vQueueDelete(handle);
+	}
+}

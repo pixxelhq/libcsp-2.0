@@ -88,3 +88,9 @@ void csp_queue_empty(csp_queue_handle_t queue) {
 
 	k_msgq_purge(q);
 }
+
+void csp_queue_delete(csp_queue_handle_t queue) {
+	if (queue != NULL) {
+		(void)k_msgq_cleanup((struct k_msgq *)queue);
+	}
+}
