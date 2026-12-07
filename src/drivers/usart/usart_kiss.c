@@ -111,7 +111,10 @@ static void * kiss_tx_thread(void * arg) {
 			csp_buffer_free(packet);
 			continue;
 		}
-		if (csp_kiss_tx_packet_sync(&ctx->iface, packet) != CSP_ERR_NONE) {
+		/* The only writer on this port: no csp_usart_lock(), which on Linux
+		 * is one process-wide mutex and would make every KISS interface
+		 * wait behind the slowest port's blocking write. */
+		if (csp_kiss_tx_packet_unlocked(&ctx->iface, packet) != CSP_ERR_NONE) {
 			/* The sync path does not free on failure. */
 			ctx->iface.tx_error++;
 			csp_buffer_free(packet);

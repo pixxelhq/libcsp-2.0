@@ -41,13 +41,10 @@ int csp_kiss_tx(csp_iface_t * iface, uint16_t via, csp_packet_t * packet, int fr
 /* Worst case every byte of the frame is escaped, plus FEND, TNC_DATA, FEND. */
 #define KISS_TX_BUF_SIZE (2 * (CSP_PACKET_PADDING_BYTES + CSP_BUFFER_SIZE) + 3)
 
-int csp_kiss_tx_packet_sync(csp_iface_t * iface, csp_packet_t * packet) {
+int csp_kiss_tx_packet_unlocked(csp_iface_t * iface, csp_packet_t * packet) {
 
 	csp_kiss_interface_data_t * ifdata = iface->interface_data;
 	void * driver = iface->driver_data;
-
-	/* Lock (before modifying packet) */
-	csp_usart_lock(driver);
 
 #if CSP_ENABLE_KISS_CRC
 	/* Add CRC32 checksum */
@@ -65,7 +62,6 @@ int csp_kiss_tx_packet_sync(csp_iface_t * iface, csp_packet_t * packet) {
 	const uint8_t * data = packet->frame_begin;
 
 	if (packet->frame_length > (CSP_PACKET_PADDING_BYTES + CSP_BUFFER_SIZE)) {
-		csp_usart_unlock(driver);
 		return CSP_ERR_INVAL;
 	}
 
@@ -88,9 +84,6 @@ int csp_kiss_tx_packet_sync(csp_iface_t * iface, csp_packet_t * packet) {
 
 	const int res = ifdata->tx_func(driver, buf, n);
 
-	/* Unlock */
-	csp_usart_unlock(driver);
-
 	if (res != CSP_ERR_NONE) {
 		/* Does not free on failure */
 		return res;
@@ -100,6 +93,17 @@ int csp_kiss_tx_packet_sync(csp_iface_t * iface, csp_packet_t * packet) {
 	csp_buffer_free(packet);
 
 	return CSP_ERR_NONE;
+}
+
+int csp_kiss_tx_packet_sync(csp_iface_t * iface, csp_packet_t * packet) {
+
+	/* Lock before modifying the packet: without a TX thread, senders on
+	 * several threads share the port. */
+	void * driver = iface->driver_data;
+	csp_usart_lock(driver);
+	const int res = csp_kiss_tx_packet_unlocked(iface, packet);
+	csp_usart_unlock(driver);
+	return res;
 }
 
 /**

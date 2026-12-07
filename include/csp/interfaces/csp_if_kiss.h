@@ -86,7 +86,7 @@ int csp_kiss_tx(csp_iface_t * iface, uint16_t via, csp_packet_t * packet, int fr
  * The whole KISS frame (FEND, TNC_DATA, escaped header + data, FEND) is
  * built in one buffer and handed to the driver's tx_func in a single call,
  * under csp_usart_lock(). csp_kiss_tx() calls this when the driver has no
- * tx_enqueue hook; a driver's TX thread calls it from the hook's queue.
+ * tx_enqueue hook, where any thread may send on the port.
  *
  * Ownership: the packet is freed on #CSP_ERR_NONE and left to the caller on
  * failure, the same rule as csp_can_tx_packet_sync().
@@ -96,6 +96,20 @@ int csp_kiss_tx(csp_iface_t * iface, uint16_t via, csp_packet_t * packet, int fr
  * @return #CSP_ERR_NONE on success, otherwise the driver's error code.
  */
 int csp_kiss_tx_packet_sync(csp_iface_t * iface, csp_packet_t * packet);
+
+/**
+ * csp_kiss_tx_packet_sync() without csp_usart_lock().
+ *
+ * For a driver TX thread that is the interface's only writer: the lock
+ * (process-wide on Linux) would only make every KISS interface wait behind
+ * the slowest port's blocking write. Same framing and ownership rule as
+ * csp_kiss_tx_packet_sync(). Never mix the two on one interface.
+ *
+ * @param[in] iface KISS interface
+ * @param[in] packet packet to transmit; its id must already be in packet->id
+ * @return #CSP_ERR_NONE on success, otherwise the driver's error code.
+ */
+int csp_kiss_tx_packet_unlocked(csp_iface_t * iface, csp_packet_t * packet);
 
 /**
  * Process received CAN frame.
