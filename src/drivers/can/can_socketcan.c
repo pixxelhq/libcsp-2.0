@@ -466,7 +466,9 @@ static void * socketcan_tx_thread(void * arg) {
 		}
 		if (csp_can_tx_packet_sync(&ctx->iface, item.via, packet) != CSP_ERR_NONE) {
 			/* The sync path does not free on failure; the frame-level
-			 * reason (deadline, budget, hard error) was already counted. */
+			 * reason (per-frame budget on a dead bus, hard error) was
+			 * already counted. The deadline is not checked per frame: it
+			 * is enforced only above, at dequeue. */
 			csp_counter_inc(&ctx->iface.tx_error);
 			csp_buffer_free(packet);
 		}
