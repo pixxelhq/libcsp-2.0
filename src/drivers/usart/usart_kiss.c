@@ -155,31 +155,40 @@ int csp_usart_open_and_add_kiss_interface(const csp_usart_conf_t * conf, const c
 	ctx->fd = -1;
 #endif
 
+	/* Transmit queue and thread, set up BEFORE the interface becomes
+	 * reachable. Once csp_kiss_add_interface() lists it and csp_usart_open()
+	 * starts RX (so the router may reply on it), any send must already see
+	 * the final tx_enqueue: the TX thread writes without csp_usart_lock(),
+	 * so a send that still took the locked synchronous path could interleave
+	 * its frame with the thread's on the tty. Setting tx_enqueue here, before
+	 * the interface is published, also means no other thread ever sees it
+	 * change.
+	 *
+	 * Not having them is not a failure: the interface then transmits
+	 * synchronously on the caller's thread, which is what every KISS driver
+	 * did before and what a platform without threads (zephyr) still does.
+	 * The thread only blocks on the empty queue until the first send, which
+	 * cannot come before the port is open; if the open fails, queued sends
+	 * fail their write and count as tx_error. */
+	ctx->txq = csp_queue_create_static(CSP_USART_KISS_TX_QUEUE_LEN, sizeof(csp_packet_t *), ctx->txq_buf, &ctx->txq_static);
+	if (ctx->txq == NULL) {
+		csp_print("%s[%s]: no transmit queue, sending synchronously\n", __func__, ctx->name);
+	} else {
+		const int thread_res = csp_usart_tx_thread_create(kiss_tx_thread, ctx, ctx->name, kiss_tx_thread_priority);
+		if (thread_res == CSP_ERR_NONE) {
+			ctx->ifdata.tx_enqueue = kiss_tx_enqueue;
+		} else {
+			if (thread_res != CSP_ERR_NOTSUP) {
+				csp_print("%s[%s]: TX thread not started (%d), sending synchronously\n", __func__, ctx->name, thread_res);
+			}
+			csp_queue_delete(ctx->txq);
+			ctx->txq = NULL;
+		}
+	}
+
 	int res = csp_kiss_add_interface(&ctx->iface);
 	if (res == CSP_ERR_NONE) {
 		res = csp_usart_open(conf, kiss_driver_rx, ctx, &ctx->fd);
-	}
-
-	/* Transmit queue and thread. Not having them is not a failure: the
-	 * interface then transmits synchronously on the caller's thread, which
-	 * is what every KISS driver did before and what a platform without
-	 * threads (zephyr) still does. */
-	if (res == CSP_ERR_NONE) {
-		ctx->txq = csp_queue_create_static(CSP_USART_KISS_TX_QUEUE_LEN, sizeof(csp_packet_t *), ctx->txq_buf, &ctx->txq_static);
-		if (ctx->txq == NULL) {
-			csp_print("%s[%s]: no transmit queue, sending synchronously\n", __func__, ctx->name);
-		} else {
-			const int thread_res = csp_usart_tx_thread_create(kiss_tx_thread, ctx, ctx->name, kiss_tx_thread_priority);
-			if (thread_res == CSP_ERR_NONE) {
-				ctx->ifdata.tx_enqueue = kiss_tx_enqueue;
-			} else {
-				if (thread_res != CSP_ERR_NOTSUP) {
-					csp_print("%s[%s]: TX thread not started (%d), sending synchronously\n", __func__, ctx->name, thread_res);
-				}
-				csp_queue_delete(ctx->txq);
-				ctx->txq = NULL;
-			}
-		}
 	}
 
 	if (return_iface) {
