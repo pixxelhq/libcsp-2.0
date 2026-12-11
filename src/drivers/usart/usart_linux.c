@@ -51,8 +51,12 @@ static void * usart_rx_thread(void * arg) {
 	// Receive loop
 	while (1) {
 		int length = read(ctx->fd, cbuf, CBUF_SIZE);
+		if ((length < 0) && (errno == EINTR)) {
+			/* A signal arrived before any byte: not an error, wait again. */
+			continue;
+		}
 		if (length <= 0) {
-			csp_print("%s: read() failed, returned: %d\n", __func__, length);
+			csp_print("%s: read() failed, returned: %d (%s)\n", __func__, length, (length < 0) ? strerror(errno) : "end of file");
 			exit(1);
 		}
 		ctx->rx_callback(ctx->user_data, cbuf, length, NULL);
@@ -115,15 +119,28 @@ int csp_usart_tx_thread_create(void * (*fn)(void *), void * arg, const char * na
 	return CSP_ERR_NONE;
 }
 
+/* Writes all of @p data_length bytes. A signal can interrupt a blocking
+ * write() before it writes anything (EINTR) or part-way (a short count); both
+ * are resumed, so a signal never truncates a KISS frame on the wire. */
 int csp_usart_write(csp_usart_fd_t fd, const void * data, size_t data_length) {
 
-	if (fd >= 0) {
-		int res = write(fd, data, data_length);
-		if (res >= 0) {
-			return res;
+	if (fd < 0) {
+		return CSP_ERR_TX;
+	}
+	const uint8_t * p = data;
+	size_t left = data_length;
+	while (left > 0) {
+		const ssize_t res = write(fd, p, left);
+		if (res > 0) {
+			p += res;
+			left -= (size_t)res;
+		} else if ((res < 0) && (errno == EINTR)) {
+			continue;
+		} else {
+			return CSP_ERR_TX;  // best matching CSP error code.
 		}
 	}
-	return CSP_ERR_TX;  // best matching CSP error code.
+	return (int)data_length;
 }
 
 int csp_usart_open(const csp_usart_conf_t * conf, csp_usart_callback_t rx_callback, void * user_data, csp_usart_fd_t * return_fd) {
@@ -213,8 +230,14 @@ int csp_usart_open(const csp_usart_conf_t * conf, csp_usart_callback_t rx_callba
 	options.c_cflag &= ~CSTOPB;
 	options.c_cflag &= ~CSIZE;
 	options.c_cflag |= CS8;
+	/* No hardware flow control: tcgetattr() returns whatever the port was
+	 * left with, and an inherited CRTSCTS with CTS low (or unwired) blocks
+	 * write() for good, hanging the KISS TX thread. */
+	options.c_cflag &= ~CRTSCTS;
 	options.c_lflag &= ~(ECHO | ECHONL | ICANON | IEXTEN | ISIG);
-	options.c_iflag &= ~(IGNBRK | BRKINT | ICRNL | INLCR | PARMRK | INPCK | ISTRIP | IXON);
+	/* IXOFF too: an inherited one makes the kernel inject XON/XOFF (0x11/0x13)
+	 * into the binary KISS stream when its input buffer fills. */
+	options.c_iflag &= ~(IGNBRK | BRKINT | ICRNL | INLCR | PARMRK | INPCK | ISTRIP | IXON | IXOFF);
 	options.c_oflag &= ~(OCRNL | ONLCR | ONLRET | ONOCR | OFILL | OPOST);
 	options.c_cc[VTIME] = 0;
 	options.c_cc[VMIN] = 1;

@@ -66,6 +66,9 @@ int csp_usart_open(const csp_usart_conf_t * conf, csp_usart_callback_t rx_callba
 /**
  * Write data on open UART.
  *
+ * On Linux the whole buffer is written: a write() interrupted by a signal,
+ * before or part-way through, is resumed.
+ *
  * @param[in] data Outbound data to send over the USART interface.
  * @param[in] data_length Outbound data length.
  * @return number of bytes written on success, a negative value on failure.
@@ -91,7 +94,11 @@ void csp_usart_unlock(void * driver_data);
  *
  * This is a convenience function for opening an UART device and adding it as an interface with a given name.
  *
+ * The port is configured raw 8N1 without hardware (CRTSCTS) or software
+ * (IXON/IXOFF) flow control, whatever the device was left with.
+ *
  * .. note:: On read failures, exit() will be called - terminating the process.
+ *           A read() interrupted by a signal (EINTR) is not a failure.
  *
  * @param[in] conf UART configuration.
  * @param[in] ifname interface name (will be copied), or use NULL for default name.
